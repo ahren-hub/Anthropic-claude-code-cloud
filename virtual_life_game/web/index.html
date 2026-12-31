@@ -97,7 +97,8 @@ header{padding:14px 20px 0;display:flex;align-items:center;justify-content:space
 .wealth .lbl{font-size:11px;color:var(--muted);}
 .wealth .val{font:700 17px var(--display);font-variant-numeric:lining-nums tabular-nums;}
 .wealth .hero .val{font-size:36px;line-height:1.05;}
-.wealth-side{display:flex;gap:18px;text-align:right;}
+.wealth-side{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px 18px;text-align:right;}
+#payBtn{margin-left:auto;padding:4px 12px;font-size:11px;}
 
 /* ── Tabs ── */
 .tabbar{margin:8px 20px 0;display:flex;border-bottom:1px solid var(--border);}
@@ -291,6 +292,7 @@ header{padding:14px 20px 0;display:flex;align-items:center;justify-content:space
     <div class="wealth-side">
       <div><div class="lbl">Cash</div><div class="val" id="cash">$0</div></div>
       <div><div class="lbl">Debt</div><div class="val" id="debt">$0</div></div>
+      <button class="btn-small" id="payBtn" onclick="showPay()">Pay down</button>
     </div>
   </div>
   <div class="tabbar">
@@ -1465,7 +1467,7 @@ function showTutorial(){
   openModal(`<div class="dilemma-emoji">🌟</div>
     <h3 style="text-align:center">Welcome to Lifeline</h3>
     <p style="text-align:center;margin-top:8px;white-space:normal">
-      <b>Each month:</b> spend energy on activities, then hit <b>END MONTH</b> to advance time.<br><br>
+      <b>Each month:</b> spend energy on activities, then hit <b>END MONTH</b> to advance time. A job uses some of your energy every month.<br><br>
       Watch your <b>Cash, Debt, Health & Happiness</b> — let any hit a crisis point and it's over.<br><br>
       The goal: reach <b>age 65</b> with <b>$100k+ net worth</b> and <b>happiness 40+</b>. Miss it and you can keep grinding past 65 — but time won't wait forever.<br><br>
       Your choices leave marks — some decisions come back around years later.<br><br>
@@ -1546,9 +1548,27 @@ function getJobs(){
     return true;
   });
 }
+function showPay(){
+  const max=Math.floor(Math.min(S.cash,Math.ceil(S.debt)));
+  if(max<=0){toast('No cash to pay with.');return;}
+  const amounts=[...new Set([Math.min(500,max),Math.floor(max/2),max])].filter(a=>a>0);
+  openModal(`<h3>Pay down debt</h3>
+    <p>You owe ${moneyFmt(S.debt)} and have ${moneyFmt(S.cash)} in cash.</p>
+    <div class="choice-list">${amounts.map(a=>`<button class="choice-btn" onclick="closeModal();payDebt(${a})"><span class="cl">Pay ${moneyFmt(a)}</span></button>`).join('')}</div>
+    <div class="modal-actions"><button class="mb-cancel" onclick="closeModal()">Cancel</button></div>`,false);
+}
+function payDebt(amt){
+  const pay=Math.floor(Math.min(amt,S.cash,Math.ceil(S.debt)));
+  if(pay<=0)return;
+  S.cash-=pay;S.debt=Math.max(0,S.debt-pay);
+  S.log.unshift(`✅ Paid ${moneyFmt(pay)} toward debt.`);
+  if(S.debt===0)milestone('🧾 Paid off every dollar of debt.');
+  sfx('good');buzz();render();saveGame();
+}
 function applyJob(job){
   S.job=job;
   S.jobMonths=0;S.jobLevel=0;
+  if(job)S.energy=Math.max(0,S.energy-job.energy);
   if(job)milestone(`💼 Started work as a ${job.title}.`);
   S.log.unshift(job?`💼 Started a new job as a ${job.emoji} ${job.title} ($${job.salary}/mo).`:'🚶 Quit the job. Hope there\'s savings...');
   render();
@@ -1774,7 +1794,7 @@ function processMonth(){
   }
 
   // reset
-  S.energy=S.maxEnergy;S.used=new Set();
+  S.energy=Math.max(0,S.maxEnergy-(S.job?S.job.energy:0));S.used=new Set();
   S.log=logs.concat(S.log);
   checkAchievements();
   saveGame();
@@ -1909,7 +1929,7 @@ function applySocial(soc,choice){
   if(soc.type==='biz_invest'&&S.business){S.business.revenue=Math.min(5000,S.business.revenue+600);S.log.unshift('💼 Investor boosted business revenue by $600/mo!');}
   if(soc.type==='biz_cut'&&S.business){S.business.revenue=Math.max(200,S.business.revenue-200);S.business.health=Math.min(100,S.business.health+20);}
   if(soc.type==='go_legit'&&S.criminal){
-    S.criminal.heat=0;
+    S.criminal=null;S.path='corporate';
     addFlag('went_legit');
     awardAch('clean_exit');
     milestone('🕊️ Left The Life behind and went legit.');
@@ -1961,7 +1981,7 @@ function showResult(msg){
 function previewChoice(c){
   const parts=[];
   const e=c.effects||{};
-  if(e.cash)parts.push(chip((e.cash>0?'+':'')+`$${Math.abs(e.cash)}`,e.cash>0));
+  if(e.cash)parts.push(chip((e.cash>0?'+':'-')+`$${Math.abs(e.cash)}`,e.cash>0));
   if(e.happiness)parts.push(chip(signed(e.happiness)+' 😊',e.happiness>0));
   if(e.health)parts.push(chip(signed(e.health)+' ❤️',e.health>0));
   if(e.stress)parts.push(chip(signed(e.stress)+' 😰',e.stress<0));
@@ -2058,6 +2078,7 @@ function render(){
   document.getElementById('cash').textContent=moneyFmt(S.cash);
   const debtEl=document.getElementById('debt');
   debtEl.textContent=moneyFmt(S.debt);debtEl.style.color=S.debt>0?'var(--red)':'var(--faint)';
+  document.getElementById('payBtn').classList.toggle('hidden',!S.debt);
   const worth=nw();
   const nwEl=document.getElementById('networth');
   nwEl.textContent=moneyFmt(worth);nwEl.style.color=worth>=0?'var(--green)':'var(--red)';
@@ -2277,7 +2298,7 @@ function renderJournal(){
 ═══════════════════════════════════════════════════════ */
 function fxChips(a){
   let out='';
-  if(a.cash)out+=chip((a.cash>0?'+':'')+`$${Math.abs(a.cash)}`,a.cash>0);
+  if(a.cash)out+=chip((a.cash>0?'+':'-')+`$${Math.abs(a.cash)}`,a.cash>0);
   if(a.happiness)out+=chip(signed(a.happiness)+' 😊',a.happiness>0);
   if(a.health)out+=chip(signed(a.health)+' ❤️',a.health>0);
   if(a.stress)out+=chip(signed(a.stress)+' 😰',a.stress<0);
